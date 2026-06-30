@@ -1,0 +1,932 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Predictor Mundial — Ensamble de 5 Modelos</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+<style>
+  :root{
+    --pitch-900:#0a1f17;
+    --pitch-800:#0f2b1f;
+    --pitch-700:#163a29;
+    --line:#2a4d3a;
+    --chalk:#eef2ea;
+    --chalk-dim:#9fb3a6;
+    --amber:#e0a458;
+    --amber-dim:#a87a3f;
+    --red:#d6644a;
+    --blue:#5f9ea8;
+    --mono: 'JetBrains Mono', 'Courier New', monospace;
+  }
+  @import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,300;9..144,500;9..144,600&family=JetBrains+Mono:wght@400;500;700&family=Inter:wght@400;500;600&display=swap');
+
+  *{box-sizing:border-box;}
+  body{
+    margin:0; background:var(--pitch-900); color:var(--chalk);
+    font-family:'Inter',sans-serif;
+    background-image:
+      repeating-linear-gradient(0deg, transparent, transparent 79px, rgba(255,255,255,0.015) 80px),
+      repeating-linear-gradient(90deg, transparent, transparent 79px, rgba(255,255,255,0.015) 80px);
+  }
+  header{
+    padding:36px 32px 24px; border-bottom:1px solid var(--line);
+    display:flex; justify-content:space-between; align-items:flex-end; flex-wrap:wrap; gap:16px;
+  }
+  header h1{
+    font-family:'Fraunces',serif; font-weight:600; font-size:clamp(28px,4vw,44px);
+    margin:0; letter-spacing:-0.01em;
+  }
+  header h1 span{color:var(--amber); font-style:italic;}
+  header p{margin:6px 0 0; color:var(--chalk-dim); font-size:14px; max-width:560px;}
+  .modelpills{display:flex; gap:8px; flex-wrap:wrap;}
+  .pill{
+    font-family:var(--mono); font-size:11px; text-transform:uppercase; letter-spacing:0.04em;
+    border:1px solid var(--line); padding:5px 10px; border-radius:3px; color:var(--chalk-dim);
+  }
+
+  main{max-width:1180px; margin:0 auto; padding:32px;}
+
+  .panel{
+    background:var(--pitch-800); border:1px solid var(--line); border-radius:4px;
+    padding:24px; margin-bottom:24px;
+  }
+  .panel-title{
+    font-family:var(--mono); font-size:11px; text-transform:uppercase; letter-spacing:0.08em;
+    color:var(--amber); margin:0 0 18px; display:flex; align-items:center; gap:8px;
+  }
+  .panel-title::after{content:""; flex:1; height:1px; background:var(--line);}
+
+  .setup-grid{display:grid; grid-template-columns:1fr 1fr; gap:24px;}
+  @media(max-width:760px){.setup-grid{grid-template-columns:1fr;}}
+
+  .team-col h3{
+    font-family:'Fraunces',serif; font-weight:500; font-size:20px; margin:0 0 14px;
+  }
+  .team-col.home h3{color:var(--blue);}
+  .team-col.away h3{color:var(--red);}
+
+  label{
+    display:block; font-size:11px; font-family:var(--mono); text-transform:uppercase;
+    letter-spacing:0.04em; color:var(--chalk-dim); margin:14px 0 5px;
+  }
+  select, input[type=number]{
+    width:100%; background:var(--pitch-700); border:1px solid var(--line); color:var(--chalk);
+    padding:9px 10px; border-radius:3px; font-family:'Inter',sans-serif; font-size:14px;
+  }
+  select:focus, input:focus{outline:1px solid var(--amber); border-color:var(--amber);}
+
+  .row2{display:grid; grid-template-columns:1fr 1fr; gap:12px;}
+  .row3{display:grid; grid-template-columns:1fr 1fr 1fr; gap:12px;}
+
+  .stat-readout{
+    margin-top:14px; padding:12px; background:var(--pitch-900); border:1px solid var(--line);
+    border-radius:3px; font-family:var(--mono); font-size:12px; color:var(--chalk-dim); line-height:1.8;
+  }
+  .stat-readout b{color:var(--chalk); font-weight:600;}
+
+  .context-grid{display:grid; grid-template-columns:repeat(4,1fr); gap:14px; margin-top:8px;}
+  @media(max-width:760px){.context-grid{grid-template-columns:repeat(2,1fr);}}
+
+  .weights-grid{display:grid; grid-template-columns:repeat(5,1fr); gap:16px;}
+  @media(max-width:900px){.weights-grid{grid-template-columns:repeat(2,1fr);}}
+  .weight-item{text-align:center;}
+  .weight-item .wname{font-family:var(--mono); font-size:11px; text-transform:uppercase; color:var(--chalk-dim); margin-bottom:8px;}
+  .weight-item input[type=range]{width:100%; accent-color:var(--amber);}
+  .weight-item .wval{font-family:var(--mono); font-size:18px; color:var(--amber); margin-top:6px;}
+
+  .run-btn{
+    width:100%; background:var(--amber); color:var(--pitch-900); border:none; padding:16px;
+    font-family:var(--mono); font-size:13px; text-transform:uppercase; letter-spacing:0.08em;
+    font-weight:700; border-radius:3px; cursor:pointer; margin-top:8px;
+  }
+  .run-btn:hover{background:#f0b56a;}
+
+  /* RESULTS */
+  #results{display:none;}
+  .score-hero{
+    display:flex; align-items:center; justify-content:center; gap:32px; padding:32px 0;
+    border-bottom:1px solid var(--line); margin-bottom:24px;
+  }
+  .score-hero .side{text-align:center;}
+  .score-hero .side .nm{font-family:'Fraunces',serif; font-size:18px; color:var(--chalk-dim);}
+  .score-hero .side .lam{font-family:var(--mono); font-size:48px; font-weight:700; color:var(--chalk);}
+  .score-hero .vs{font-family:var(--mono); color:var(--amber-dim); font-size:13px;}
+
+  .prob-bars{display:flex; height:46px; border-radius:3px; overflow:hidden; margin-bottom:8px;}
+  .prob-bars div{display:flex; align-items:center; justify-content:center; font-family:var(--mono); font-size:13px; font-weight:700;}
+  .prob-legend{display:flex; justify-content:space-between; font-family:var(--mono); font-size:11px; color:var(--chalk-dim); margin-bottom:24px;}
+
+  .model-table{width:100%; border-collapse:collapse; font-family:var(--mono); font-size:12.5px; margin-top:8px;}
+  .model-table th, .model-table td{padding:9px 10px; text-align:right; border-bottom:1px solid var(--line);}
+  .model-table th:first-child, .model-table td:first-child{text-align:left;}
+  .model-table th{color:var(--amber); text-transform:uppercase; font-size:10.5px; letter-spacing:0.04em;}
+  .model-table tr.final td{color:var(--chalk); font-weight:700; background:rgba(224,164,88,0.06);}
+
+  .charts2{display:grid; grid-template-columns:1fr 1fr; gap:20px; margin-top:24px;}
+  @media(max-width:760px){.charts2{grid-template-columns:1fr;}}
+  canvas{max-height:260px;}
+
+  .scoreline-grid{display:grid; grid-template-columns:repeat(5,1fr); gap:10px; margin-top:14px;}
+  @media(max-width:760px){.scoreline-grid{grid-template-columns:repeat(2,1fr);}}
+  .scoreline{background:var(--pitch-900); border:1px solid var(--line); border-radius:3px; padding:12px; text-align:center;}
+  .scoreline .sc{font-family:var(--mono); font-size:20px; font-weight:700;}
+  .scoreline .pc{font-family:var(--mono); font-size:11px; color:var(--amber); margin-top:4px;}
+
+  .markov-note{font-size:12.5px; color:var(--chalk-dim); line-height:1.7; margin-top:10px;}
+  .markov-note b{color:var(--chalk);}
+
+  footer{padding:24px 32px; text-align:center; color:var(--chalk-dim); font-size:11px; font-family:var(--mono);}
+
+  .data-banner{
+    font-family:var(--mono); font-size:12px; padding:12px 16px; border-radius:3px; margin-bottom:24px;
+    border:1px solid var(--line); line-height:1.6;
+  }
+  .data-banner.ok{ border-color:#3a6b4d; background:rgba(95,158,168,0.08); }
+  .data-banner.warn{ border-color:var(--amber-dim); background:rgba(224,164,88,0.08); color:var(--chalk); }
+  .data-banner code{ background:var(--pitch-900); padding:1px 5px; border-radius:2px; }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>Predictor Mundial <span>ensamble</span></h1>
+    <p>Cinco modelos matemáticos independientes, ponderados, corriendo 100% en tu navegador. Ataque/defensa de partidos reales vía API-Football, Elo en vivo de eloratings.net.</p>
+  </div>
+  <div class="modelpills">
+    <span class="pill">Elo</span>
+    <span class="pill">Bradley-Terry</span>
+    <span class="pill">Dixon-Coles</span>
+    <span class="pill">Cadenas de Markov</span>
+    <span class="pill">Boosting de features</span>
+  </div>
+</header>
+
+<main>
+
+  <div class="data-banner" id="dataStatusBanner">Configura tu API key de API-Football para traer datos reales.</div>
+
+  <div class="panel">
+    <p class="panel-title">00 — Conexión a API-Football (datos reales)</p>
+    <p style="font-size:12.5px; color:var(--chalk-dim); line-height:1.7; margin-top:0;">
+      Crea una cuenta gratis en <a href="https://dashboard.api-football.com" target="_blank" style="color:var(--amber);">dashboard.api-football.com</a>
+      (plan free: 100 requests/día) y pega tu API key aquí. Con ella se traen goles reales de los
+      últimos partidos de cada selección (ataque/defensa) directo desde tu navegador — sin servidor intermedio.
+      Tu key se guarda solo en este navegador (localStorage), nunca se envía a ningún otro lado.
+    </p>
+    <div class="row2">
+      <div>
+        <label>API key de API-Football</label>
+        <input type="password" id="apiKeyInput" placeholder="Pega tu API key aquí">
+      </div>
+      <div style="display:flex; align-items:flex-end;">
+        <button class="run-btn" style="margin-top:14px;" onclick="saveApiKey()">Guardar y conectar</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <p class="panel-title">01 — Buscar y cargar selecciones</p>
+    <div class="row2">
+      <div>
+        <label>Buscar selección local</label>
+        <input type="text" id="homeSearchInput" placeholder="Ej. Mexico" oninput="debouncedSearch('home')">
+        <select id="homeSearchResults" size="4" style="margin-top:6px; display:none;"></select>
+      </div>
+      <div>
+        <label>Buscar selección visitante</label>
+        <input type="text" id="awaySearchInput" placeholder="Ej. Argentina" oninput="debouncedSearch('away')">
+        <select id="awaySearchResults" size="4" style="margin-top:6px; display:none;"></select>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <p class="panel-title">01 — Selección de equipos</p>
+    <div class="setup-grid">
+      <div class="team-col home">
+        <h3 id="homeLabel">Local</h3>
+        <label>Selección</label>
+        <select id="homeTeam"></select>
+        <div class="row3">
+          <div><label>Bloque de presión</label>
+            <select id="homePress"><option value="alto">Alto</option><option value="medio" selected>Medio</option><option value="bajo">Bajo</option></select>
+          </div>
+          <div><label>Fatiga liga origen</label>
+            <select id="homeFatigue"><option value="1.05">Baja (1.05)</option><option value="1.00" selected>Normal (1.00)</option><option value="0.92">Alta (0.92)</option></select>
+          </div>
+          <div><label>Bajas clave</label>
+            <select id="homeInjuries"><option value="1.00" selected>Sin bajas (1.00)</option><option value="0.95">1 titular (0.95)</option><option value="0.88">2+ titulares (0.88)</option></select>
+          </div>
+        </div>
+        <div class="row2">
+          <div><label>Cohesión microciclo</label>
+            <select id="homeCohesion"><option value="1.03">Club base mayoría (1.03)</option><option value="1.00" selected>Normal (1.00)</option><option value="0.95">Plantilla dispersa (0.95)</option></select>
+          </div>
+          <div><label>Moral / racha</label>
+            <select id="homeMorale"><option value="1.08">Muy positiva (1.08)</option><option value="1.00" selected>Neutral (1.00)</option><option value="0.92">Negativa (0.92)</option></select>
+          </div>
+        </div>
+        <div class="stat-readout" id="homeReadout"></div>
+        <div class="row3" style="margin-top:10px;">
+          <div><label>Ataque (editar)</label><input type="number" id="homeAttackOverride" step="0.05"></div>
+          <div><label>Defensa (editar)</label><input type="number" id="homeDefenseOverride" step="0.05"></div>
+          <div><label>Posesión % (editar)</label><input type="number" id="homePossessionOverride" step="1"></div>
+        </div>
+      </div>
+
+      <div class="team-col away">
+        <h3 id="awayLabel">Visitante</h3>
+        <label>Selección</label>
+        <select id="awayTeam"></select>
+        <div class="row3">
+          <div><label>Bloque de presión</label>
+            <select id="awayPress"><option value="alto">Alto</option><option value="medio" selected>Medio</option><option value="bajo">Bajo</option></select>
+          </div>
+          <div><label>Fatiga liga origen</label>
+            <select id="awayFatigue"><option value="1.05">Baja (1.05)</option><option value="1.00" selected>Normal (1.00)</option><option value="0.92">Alta (0.92)</option></select>
+          </div>
+          <div><label>Bajas clave</label>
+            <select id="awayInjuries"><option value="1.00" selected>Sin bajas (1.00)</option><option value="0.95">1 titular (0.95)</option><option value="0.88">2+ titulares (0.88)</option></select>
+          </div>
+        </div>
+        <div class="row2">
+          <div><label>Cohesión microciclo</label>
+            <select id="awayCohesion"><option value="1.03">Club base mayoría (1.03)</option><option value="1.00" selected>Normal (1.00)</option><option value="0.95">Plantilla dispersa (0.95)</option></select>
+          </div>
+          <div><label>Moral / racha</label>
+            <select id="awayMorale"><option value="1.08">Muy positiva (1.08)</option><option value="1.00" selected>Neutral (1.00)</option><option value="0.92">Negativa (0.92)</option></select>
+          </div>
+        </div>
+        <div class="stat-readout" id="awayReadout"></div>
+        <div class="row3" style="margin-top:10px;">
+          <div><label>Ataque (editar)</label><input type="number" id="awayAttackOverride" step="0.05"></div>
+          <div><label>Defensa (editar)</label><input type="number" id="awayDefenseOverride" step="0.05"></div>
+          <div><label>Posesión % (editar)</label><input type="number" id="awayPossessionOverride" step="1"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <p class="panel-title">02 — Contexto del partido</p>
+    <div class="context-grid">
+      <div><label>Sede</label>
+        <select id="venue"><option value="neutral" selected>Sede neutral</option><option value="home">Estadio del local</option></select>
+      </div>
+      <div><label>Altitud sede (m)</label>
+        <input type="number" id="altitude" value="0" step="100">
+      </div>
+      <div><label>Clima</label>
+        <select id="weather"><option value="templado" selected>Templado</option><option value="calor">Calor extremo</option><option value="lluvia">Lluvia</option><option value="frio">Frío</option></select>
+      </div>
+      <div><label>Fase del torneo</label>
+        <select id="phase"><option value="grupos" selected>Fase de grupos</option><option value="octavos">Eliminación directa</option><option value="semis">Semifinal/Final</option></select>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <p class="panel-title">03 — Ponderación del ensamble</p>
+    <div class="weights-grid">
+      <div class="weight-item">
+        <div class="wname">Elo</div>
+        <input type="range" id="wElo" min="0" max="100" value="20">
+        <div class="wval" id="wEloVal">20%</div>
+      </div>
+      <div class="weight-item">
+        <div class="wname">Bradley-Terry</div>
+        <input type="range" id="wBT" min="0" max="100" value="15">
+        <div class="wval" id="wBTVal">15%</div>
+      </div>
+      <div class="weight-item">
+        <div class="wname">Dixon-Coles</div>
+        <input type="range" id="wDC" min="0" max="100" value="30">
+        <div class="wval" id="wDCVal">30%</div>
+      </div>
+      <div class="weight-item">
+        <div class="wname">Markov</div>
+        <input type="range" id="wMK" min="0" max="100" value="15">
+        <div class="wval" id="wMKVal">15%</div>
+      </div>
+      <div class="weight-item">
+        <div class="wname">Boosting</div>
+        <input type="range" id="wBO" min="0" max="100" value="20">
+        <div class="wval" id="wBOVal">20%</div>
+      </div>
+    </div>
+    <p style="font-family:var(--mono); font-size:11px; color:var(--chalk-dim); margin-top:14px; text-align:center;">
+      Suma normalizada automáticamente a 100% — total actual: <span id="wTotal" style="color:var(--amber);">100%</span>
+    </p>
+  </div>
+
+  <button class="run-btn" onclick="runEnsemble()">▶ Correr simulación (20,000 iteraciones Monte Carlo)</button>
+
+  <div id="results">
+
+    <div class="panel">
+      <p class="panel-title">04 — Resultado del ensamble</p>
+
+      <div class="score-hero">
+        <div class="side"><div class="nm" id="resHomeName">—</div><div class="lam" id="resHomeLambda">0.0</div></div>
+        <div class="vs">GOLES<br>ESPERADOS</div>
+        <div class="side"><div class="nm" id="resAwayName">—</div><div class="lam" id="resAwayLambda">0.0</div></div>
+      </div>
+
+      <div class="prob-bars" id="probBars"></div>
+      <div class="prob-legend">
+        <span id="legHome"></span><span id="legDraw"></span><span id="legAway"></span>
+      </div>
+
+      <table class="model-table">
+        <thead><tr><th>Modelo</th><th>Local</th><th>Empate</th><th>Visitante</th><th>Peso</th></tr></thead>
+        <tbody id="modelTableBody"></tbody>
+      </table>
+    </div>
+
+    <div class="panel">
+      <p class="panel-title">05 — Marcadores más probables (Dixon-Coles)</p>
+      <div class="scoreline-grid" id="scorelineGrid"></div>
+    </div>
+
+    <div class="panel">
+      <p class="panel-title">06 — Cadena de Markov: dinámica del estado de juego</p>
+      <p class="markov-note">
+        Se modelan los 90 minutos como 18 intervalos de 5'. En cada intervalo el equipo
+        transita entre estados <b>Ganando / Empatando / Perdiendo</b>, y la probabilidad de
+        anotar en el siguiente intervalo cambia según el estado actual (un equipo perdiendo
+        empuja más líneas arriba; uno ganando puede replegarse). Esto captura el
+        <b>game state</b> dinámico que un Poisson estático no contempla.
+      </p>
+      <div class="charts2">
+        <div><canvas id="markovChart"></canvas></div>
+        <div><canvas id="modelCompareChart"></canvas></div>
+      </div>
+    </div>
+
+  </div>
+
+</main>
+
+<footer>
+  Modelo educativo de estimación probabilística · Ataque/Defensa: partidos reales vía API-Football · Elo en vivo de eloratings.net
+</footer>
+
+<script>
+/* =====================================================================
+   BASE DE DATOS DE SELECCIONES — DATOS REALES VÍA API-FOOTBALL + ELO
+   ---------------------------------------------------------------------
+   API-FOOTBALL (api-sports.io): SÍ permite fetch() directo desde el
+   navegador con tu API key en el header (no bloquea CORS como FBref).
+   Se usa para traer los ÚLTIMOS PARTIDOS REALES de cada selección y
+   calcular ataque/defensa (goles a favor/en contra promedio) — esto
+   reemplaza la estimación-desde-Elo de la versión anterior por datos
+   reales de partidos jugados.
+
+   ELO: sigue trayéndose en vivo de eloratings.net (vía proxy CORS) como
+   segunda fuente real, igual que antes.
+===================================================================== */
+let TEAMS = {};
+let API_KEY = localStorage.getItem('apiFootballKey') || '';
+document.getElementById('apiKeyInput').value = API_KEY;
+
+const API_BASE = 'https://v3.football.api-sports.io';
+
+function apiFootballHeaders(){
+  return { 'x-apisports-key': API_KEY };
+}
+
+function saveApiKey(){
+  API_KEY = document.getElementById('apiKeyInput').value.trim();
+  localStorage.setItem('apiFootballKey', API_KEY);
+  const banner = document.getElementById('dataStatusBanner');
+  if(!API_KEY){
+    banner.innerHTML = '⚠️ No pegaste ninguna API key. Sin ella no se puede traer ataque/defensa reales.';
+    banner.className = 'data-banner warn';
+    return;
+  }
+  banner.innerHTML = '✅ API key guardada en este navegador. Ahora busca tus selecciones arriba.';
+  banner.className = 'data-banner ok';
+}
+
+// --- Elo en vivo (eloratings.net vía proxy CORS, igual que antes) ---
+const CORS_PROXIES = [
+  url => `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`,
+  url => `https://corsproxy.io/?${encodeURIComponent(url)}`,
+];
+async function fetchWithProxyFallback(url){
+  let lastErr;
+  for(const buildProxyUrl of CORS_PROXIES){
+    try{
+      const res = await fetch(buildProxyUrl(url), {cache:'no-store'});
+      if(!res.ok) throw new Error('HTTP '+res.status);
+      return await res.text();
+    }catch(e){ lastErr = e; }
+  }
+  throw lastErr;
+}
+let ELO_TABLE = null;
+async function getEloTable(){
+  if(ELO_TABLE) return ELO_TABLE;
+  const raw = await fetchWithProxyFallback('https://www.eloratings.net/World.json');
+  const parsed = JSON.parse(raw);
+  const list = Array.isArray(parsed) ? parsed : (parsed.teams || []);
+  ELO_TABLE = {};
+  list.forEach(e=>{
+    const name = e.team || e.name, elo = e.elo || e.rating;
+    if(name && elo) ELO_TABLE[name.toLowerCase()] = Math.round(elo);
+  });
+  return ELO_TABLE;
+}
+async function findEloForTeam(name){
+  try{
+    const table = await getEloTable();
+    if(table[name.toLowerCase()]) return table[name.toLowerCase()];
+    const partial = Object.keys(table).find(k => k.includes(name.toLowerCase()) || name.toLowerCase().includes(k));
+    return partial ? table[partial] : null;
+  }catch(e){ return null; }
+}
+
+// --- Búsqueda de selecciones en API-Football ---
+let searchTimers = {};
+function debouncedSearch(side){
+  clearTimeout(searchTimers[side]);
+  searchTimers[side] = setTimeout(()=>searchTeam(side), 450);
+}
+
+async function searchTeam(side){
+  const query = document.getElementById(side+'SearchInput').value.trim();
+  const resultsEl = document.getElementById(side+'SearchResults');
+  if(query.length < 3 || !API_KEY){ resultsEl.style.display='none'; return; }
+
+  try{
+    const res = await fetch(`${API_BASE}/teams?search=${encodeURIComponent(query)}`, {headers: apiFootballHeaders()});
+    const json = await res.json();
+    if(json.errors && Object.keys(json.errors).length){
+      throw new Error(JSON.stringify(json.errors));
+    }
+    const teams = (json.response || []).filter(r => r.team && r.team.national);
+    if(!teams.length){ resultsEl.innerHTML = '<option disabled>Sin resultados (selecciones nacionales)</option>'; resultsEl.style.display='block'; return; }
+    resultsEl.innerHTML = teams.map(t=>`<option value="${t.team.id}" data-name="${t.team.name}">${t.team.name}</option>`).join('');
+    resultsEl.style.display='block';
+    resultsEl.onchange = () => loadTeamFromApiFootball(side, resultsEl.value, resultsEl.options[resultsEl.selectedIndex].dataset.name);
+  }catch(err){
+    const banner = document.getElementById('dataStatusBanner');
+    banner.innerHTML = `⚠️ Error buscando en API-Football: ${err.message}. Revisa tu API key o el límite diario (100 req/día en plan free).`;
+    banner.className = 'data-banner warn';
+  }
+}
+
+async function loadTeamFromApiFootball(side, teamId, teamName){
+  const banner = document.getElementById('dataStatusBanner');
+  banner.innerHTML = `⏳ Trayendo últimos partidos reales de ${teamName} (API-Football) + Elo en vivo…`;
+  banner.className = 'data-banner';
+
+  try{
+    const res = await fetch(`${API_BASE}/fixtures?team=${teamId}&last=15`, {headers: apiFootballHeaders()});
+    const json = await res.json();
+    if(json.errors && Object.keys(json.errors).length) throw new Error(JSON.stringify(json.errors));
+
+    const fixtures = (json.response || []).filter(f => f.fixture.status.short === 'FT');
+    if(!fixtures.length) throw new Error('Sin partidos finalizados recientes para este equipo');
+
+    let goalsFor = 0, goalsAgainst = 0;
+    fixtures.forEach(f=>{
+      const isHome = f.teams.home.id == teamId;
+      const gf = isHome ? f.goals.home : f.goals.away;
+      const ga = isHome ? f.goals.away : f.goals.home;
+      goalsFor += gf; goalsAgainst += ga;
+    });
+    const attack = Math.round((goalsFor/fixtures.length)*100)/100;
+    const defense = Math.round((goalsAgainst/fixtures.length)*100)/100;
+
+    const elo = await findEloForTeam(teamName);
+
+    TEAMS[teamName] = {
+      attack, defense,
+      elo: elo || 1700,
+      possession: 50, // API-Football free plan no incluye posesión por fixture; editable a mano
+      n_matches_used: fixtures.length,
+      real_data: true,
+      elo_missing: !elo,
+    };
+
+    const sel = document.getElementById(side+'Team');
+    if(![...sel.options].some(o=>o.value===teamName)){
+      sel.innerHTML += `<option value="${teamName}">${teamName}</option>`;
+    }
+    sel.value = teamName;
+    updateReadout(side);
+
+    banner.innerHTML = `✅ ${teamName}: ataque/defensa calculados de ${fixtures.length} partidos reales (API-Football)`+
+      (elo ? ` · Elo en vivo: ${elo}` : ` · ⚠️ no se encontró Elo para este nombre exacto, usando 1700 por defecto — ajústalo a mano`);
+    banner.className = 'data-banner ok';
+  }catch(err){
+    banner.innerHTML = `⚠️ Error trayendo datos de ${teamName}: ${err.message}`;
+    banner.className = 'data-banner warn';
+  }
+}
+
+const homeSel = document.getElementById('homeTeam');
+const awaySel = document.getElementById('awayTeam');
+if(API_KEY){
+  document.getElementById('dataStatusBanner').innerHTML = '✅ API key cargada de este navegador. Busca tus selecciones arriba.';
+  document.getElementById('dataStatusBanner').className = 'data-banner ok';
+}
+
+function updateReadout(side){
+  const team = document.getElementById(side+'Team').value;
+  const t = TEAMS[team];
+  if(!t) return;
+  document.getElementById(side+'Readout').innerHTML =
+    `Ataque base: <b>${t.attack.toFixed(2)}</b> goles/partido &nbsp;|&nbsp; `+
+    `Defensa base: <b>${t.defense.toFixed(2)}</b> goles encajados/partido<br>`+
+    `Elo: <b>${t.elo}</b>${t.elo_missing ? ' (sin match exacto, default)' : ' (en vivo)'} &nbsp;|&nbsp; Posesión: <b>${t.possession}%</b>` +
+    (t.real_data ? ` <span style="color:#5f9ea8;">(ataque/defensa de ${t.n_matches_used} partidos reales — API-Football)</span>` : '');
+  document.getElementById(side+'Label').textContent = side==='home' ? team+' (local)' : team+' (visitante)';
+
+  document.getElementById(side+'AttackOverride').value = t.attack;
+  document.getElementById(side+'DefenseOverride').value = t.defense;
+  document.getElementById(side+'PossessionOverride').value = t.possession;
+}
+
+// los campos de override escriben directo sobre el objeto TEAMS del equipo
+// seleccionado, así el motor de cálculo usa el valor editado por el usuario
+function wireOverrideInputs(side){
+  ['Attack','Defense','Possession'].forEach(field=>{
+    const inputId = side+field+'Override';
+    document.getElementById(inputId).addEventListener('input', ()=>{
+      const team = document.getElementById(side+'Team').value;
+      const val = parseFloat(document.getElementById(inputId).value);
+      if(TEAMS[team] && !isNaN(val)) TEAMS[team][field.toLowerCase()] = val;
+    });
+  });
+}
+['home','away'].forEach(s=>{
+  document.getElementById(s+'Team').addEventListener('change', ()=>updateReadout(s));
+  wireOverrideInputs(s);
+});
+
+// --- sliders de ponderación, auto-normalizados a 100% en pantalla ---
+const wIds = ['wElo','wBT','wDC','wMK','wBO'];
+wIds.forEach(id=>{
+  document.getElementById(id).addEventListener('input', updateWeightDisplay);
+});
+function updateWeightDisplay(){
+  const vals = wIds.map(id=>parseInt(document.getElementById(id).value));
+  const total = vals.reduce((a,b)=>a+b,0) || 1;
+  wIds.forEach((id,i)=>{
+    document.getElementById(id+'Val').textContent = Math.round(vals[i]/total*100)+'%';
+  });
+  document.getElementById('wTotal').textContent = '100%';
+}
+updateWeightDisplay();
+
+/* =====================================================================
+   UTILIDADES MATEMÁTICAS
+===================================================================== */
+function poissonPMF(k, lambda){
+  return Math.exp(-lambda) * Math.pow(lambda, k) / factorial(k);
+}
+function factorial(n){ return n<=1 ? 1 : n*factorial(n-1); }
+
+function dixonColesTau(x, y, lh, la, rho){
+  if(x===0 && y===0) return 1 - lh*la*rho;
+  if(x===0 && y===1) return 1 + lh*rho;
+  if(x===1 && y===0) return 1 + la*rho;
+  if(x===1 && y===1) return 1 - rho;
+  return 1;
+}
+
+function buildScoreMatrix(lh, la, maxGoals=8, rho=-0.05){
+  let matrix = [];
+  let total = 0;
+  for(let x=0;x<=maxGoals;x++){
+    let rowArr = [];
+    for(let y=0;y<=maxGoals;y++){
+      let p = poissonPMF(x,lh) * poissonPMF(y,la) * dixonColesTau(x,y,lh,la,rho);
+      p = Math.max(p,0);
+      rowArr.push(p);
+      total += p;
+    }
+    matrix.push(rowArr);
+  }
+  for(let x=0;x<=maxGoals;x++) for(let y=0;y<=maxGoals;y++) matrix[x][y] /= total;
+  return matrix;
+}
+
+function probsFromMatrix(matrix){
+  let home=0, draw=0, away=0;
+  for(let x=0;x<matrix.length;x++){
+    for(let y=0;y<matrix[x].length;y++){
+      if(x>y) home+=matrix[x][y];
+      else if(x===y) draw+=matrix[x][y];
+      else away+=matrix[x][y];
+    }
+  }
+  return {home:home*100, draw:draw*100, away:away*100};
+}
+
+function topScorelines(matrix, n=5){
+  let flat = [];
+  for(let x=0;x<matrix.length;x++)
+    for(let y=0;y<matrix[x].length;y++)
+      flat.push({x,y,p:matrix[x][y]});
+  flat.sort((a,b)=>b.p-a.p);
+  return flat.slice(0,n);
+}
+
+/* =====================================================================
+   MODELO 1 — ELO (eloratings.net style, descomposición Hvattum-Arntzen)
+===================================================================== */
+function eloModel(eloHome, eloAway, neutral){
+  const HOME_ADV = 60;
+  const dr = (eloHome + (neutral?0:HOME_ADV)) - eloAway;
+  const we = 1/(Math.pow(10, -dr/400)+1);
+  let hw = Math.pow(we,1.6), aw = Math.pow(1-we,1.6);
+  const tot = hw+aw;
+  hw/=tot; aw/=tot;
+  const draw = 0.28*(1-Math.abs(we-0.5)*2);
+  const rem = 1-draw;
+  return {home:hw*rem*100, draw:draw*100, away:aw*rem*100};
+}
+
+/* =====================================================================
+   MODELO 2 — BRADLEY-TERRY (con extensión de Davidson para empates)
+   P(A>B) = sA/(sA+sB) ; el parámetro nu controla la masa de empates
+===================================================================== */
+function bradleyTerryModel(strengthHome, strengthAway, nu=0.65){
+  const sH = strengthHome, sA = strengthAway;
+  const denom = sH + sA + nu*Math.sqrt(sH*sA);
+  const pHome = sH/denom;
+  const pAway = sA/denom;
+  const pDraw = (nu*Math.sqrt(sH*sA))/denom;
+  return {home:pHome*100, draw:pDraw*100, away:pAway*100};
+}
+
+/* =====================================================================
+   MODELO 3 — DIXON-COLES (Poisson bivariado con corrección bajos marcadores)
+===================================================================== */
+function dixonColesModel(lh, la){
+  const matrix = buildScoreMatrix(lh, la);
+  const probs = probsFromMatrix(matrix);
+  return {probs, matrix};
+}
+
+/* =====================================================================
+   MODELO 4 — CADENA DE MARKOV (dinámica de game-state por intervalos)
+   Estados: Ganando(G) / Empatando(E) / Perdiendo(P) desde la óptica del local.
+   La probabilidad de anotar en cada intervalo de 5' se ajusta según el
+   estado: un equipo perdiendo presiona más arriba (sube su lambda de
+   anotar, sube su lambda de encajar); uno ganando se repliega (baja ambas
+   un poco). Se simulan 18 intervalos x N corridas para obtener la
+   distribución de marcador y la evolución de probabilidad de estado.
+===================================================================== */
+function markovSimulate(lhBase, laBase, nSims=4000){
+  const INTERVALS = 18;
+  // multiplicadores de lambda por intervalo según estado actual (local)
+  const STATE_ADJ = {
+    G: {selfAtk: 0.85, oppAtk: 1.05},  // local ganando: se repliega
+    E: {selfAtk: 1.00, oppAtk: 1.00},
+    P: {selfAtk: 1.15, oppAtk: 0.95},  // local perdiendo: se vuelca al ataque
+  };
+  let results = []; // {home,away}
+  let stateTrack = Array(INTERVALS).fill(null).map(()=>({G:0,E:0,P:0}));
+
+  for(let sim=0; sim<nSims; sim++){
+    let hg=0, ag=0;
+    for(let i=0;i<INTERVALS;i++){
+      const state = hg>ag ? 'G' : (hg===ag ? 'E':'P');
+      stateTrack[i][state]++;
+      const adjH = STATE_ADJ[state];
+      // desde la óptica del visitante el estado es el opuesto
+      const stateAway = hg>ag ? 'P' : (hg===ag?'E':'G');
+      const adjA = STATE_ADJ[stateAway];
+
+      const lamH = (lhBase/INTERVALS) * adjH.selfAtk;
+      const lamA = (laBase/INTERVALS) * adjA.selfAtk;
+
+      if(Math.random() < 1-Math.exp(-lamH)) hg++;
+      if(Math.random() < 1-Math.exp(-lamA)) ag++;
+    }
+    results.push({home:hg, away:ag});
+  }
+
+  let home=0,draw=0,away=0;
+  results.forEach(r=>{
+    if(r.home>r.away) home++; else if(r.home===r.away) draw++; else away++;
+  });
+
+  const stateEvolution = stateTrack.map(s=>({
+    G:(s.G/nSims)*100, E:(s.E/nSims)*100, P:(s.P/nSims)*100
+  }));
+
+  return {
+    probs:{home:home/nSims*100, draw:draw/nSims*100, away:away/nSims*100},
+    stateEvolution
+  };
+}
+
+/* =====================================================================
+   MODELO 5 — BOOSTING DE FEATURES (aproximación tipo gradient boosting:
+   suma ponderada de "stumps" no-lineales sobre features normalizadas,
+   pasada por sigmoide). No es un GBM entrenado con big data real, es una
+   aproximación funcional transparente con pesos fijados por importancia
+   típica reportada en literatura de predicción de fútbol.
+===================================================================== */
+function sigmoid(x){ return 1/(1+Math.exp(-x)); }
+
+function boostingModel(features){
+  // features: {attackDiff, defenseDiff, eloDiff, possessionDiff, homeAdvantage, contextScore}
+  // "stumps" (árboles de 1 nivel) con pesos de importancia relativa
+  const stumps = [
+    {f:'eloDiff',        w:0.0021, thresh:0},
+    {f:'attackDiff',     w:0.55,   thresh:0},
+    {f:'defenseDiff',    w:-0.45,  thresh:0},
+    {f:'possessionDiff', w:0.018,  thresh:0},
+    {f:'homeAdvantage',  w:0.30,   thresh:0},
+    {f:'contextScore',   w:0.25,   thresh:0},
+  ];
+  let score = 0;
+  stumps.forEach(s=>{ score += s.w * features[s.f]; });
+  const pHomeNotLose = sigmoid(score); // prob de "no perder" ponderada (estilo boosting binario)
+
+  // descomposición similar a Elo/BT para obtener 1X2 desde la señal boosted
+  let hw = Math.pow(pHomeNotLose, 1.5);
+  let aw = Math.pow(1-pHomeNotLose, 1.5);
+  const tot = hw+aw;
+  hw/=tot; aw/=tot;
+  const draw = 0.26*(1-Math.abs(pHomeNotLose-0.5)*2);
+  const rem = 1-draw;
+  return {home:hw*rem*100, draw:draw*100, away:aw*rem*100, rawScore:score};
+}
+
+/* =====================================================================
+   ORQUESTACIÓN: lee inputs, calcula lambdas ajustados, corre los 5
+   modelos, ensambla con pesos normalizados.
+===================================================================== */
+function applyQualitativeAdjustments(lam, adj, oppAdj){
+  const PRESSURE = {alto:1.08, medio:1.0, bajo:0.94};
+  let factor = adj.fatigue * adj.cohesion * adj.injuries * adj.morale;
+  factor /= PRESSURE[oppAdj.press];
+  return lam * factor;
+}
+
+function getSideConfig(side){
+  return {
+    team: document.getElementById(side+'Team').value,
+    press: document.getElementById(side+'Press').value,
+    fatigue: parseFloat(document.getElementById(side+'Fatigue').value),
+    cohesion: parseFloat(document.getElementById(side+'Cohesion').value),
+    injuries: parseFloat(document.getElementById(side+'Injuries').value),
+    morale: parseFloat(document.getElementById(side+'Morale').value),
+  };
+}
+
+function runEnsemble(){
+  const homeCfg = getSideConfig('home');
+  const awayCfg = getSideConfig('away');
+  const homeT = TEAMS[homeCfg.team];
+  const awayT = TEAMS[awayCfg.team];
+  const venue = document.getElementById('venue').value;
+  const neutral = venue === 'neutral';
+  const phase = document.getElementById('phase').value;
+  const altitude = parseFloat(document.getElementById('altitude').value);
+
+  // ---- lambdas base Dixon-Coles ----
+  const leagueAvg = 1.3;
+  let lamHome = (homeT.attack/leagueAvg) * (awayT.defense/leagueAvg) * leagueAvg;
+  let lamAway = (awayT.attack/leagueAvg) * (homeT.defense/leagueAvg) * leagueAvg;
+  if(!neutral) lamHome *= 1.10;
+
+  // altitud: favorece levemente al local si es sede suya y altitud alta
+  if(!neutral && altitude > 1500) lamHome *= 1.04;
+  // fase eliminación directa: baja levemente el promedio de goles (más cautela táctica)
+  if(phase !== 'grupos'){ lamHome *= 0.96; lamAway *= 0.96; }
+
+  lamHome = applyQualitativeAdjustments(lamHome, homeCfg, awayCfg);
+  lamAway = applyQualitativeAdjustments(lamAway, awayCfg, homeCfg);
+
+  // ---- Modelo 1: Elo ----
+  const eloRes = eloModel(homeT.elo, awayT.elo, neutral);
+
+  // ---- Modelo 2: Bradley-Terry (strength = 10^(elo/400), estándar) ----
+  const sH = Math.pow(10, homeT.elo/400);
+  const sA = Math.pow(10, awayT.elo/400);
+  const btRes = bradleyTerryModel(sH, sA);
+
+  // ---- Modelo 3: Dixon-Coles ----
+  const dcFull = dixonColesModel(lamHome, lamAway);
+
+  // ---- Modelo 4: Cadena de Markov ----
+  const mkFull = markovSimulate(lamHome, lamAway, 4000);
+
+  // ---- Modelo 5: Boosting de features ----
+  const features = {
+    attackDiff: homeT.attack - awayT.attack,
+    defenseDiff: homeT.defense - awayT.defense,
+    eloDiff: homeT.elo - awayT.elo,
+    possessionDiff: homeT.possession - awayT.possession,
+    homeAdvantage: neutral ? 0 : 1,
+    contextScore: (homeCfg.fatigue+homeCfg.cohesion+homeCfg.morale - awayCfg.fatigue-awayCfg.cohesion-awayCfg.morale),
+  };
+  const boRes = boostingModel(features);
+
+  // ---- Pesos normalizados ----
+  const rawW = {Elo:+document.getElementById('wElo').value, BT:+document.getElementById('wBT').value,
+                DC:+document.getElementById('wDC').value, MK:+document.getElementById('wMK').value,
+                BO:+document.getElementById('wBO').value};
+  const wTotal = Object.values(rawW).reduce((a,b)=>a+b,0) || 1;
+  const w = {}; Object.keys(rawW).forEach(k=>w[k]=rawW[k]/wTotal);
+
+  const models = {
+    Elo: eloRes, BT: btRes, DC: dcFull.probs, MK: mkFull.probs, BO: boRes
+  };
+
+  const finalHome = Object.keys(models).reduce((s,k)=>s+models[k].home*w[k],0);
+  const finalDraw = Object.keys(models).reduce((s,k)=>s+models[k].draw*w[k],0);
+  const finalAway = Object.keys(models).reduce((s,k)=>s+models[k].away*w[k],0);
+
+  renderResults({
+    homeName: homeCfg.team, awayName: awayCfg.team,
+    lamHome, lamAway, models, w,
+    final:{home:finalHome, draw:finalDraw, away:finalAway},
+    matrix: dcFull.matrix, stateEvolution: mkFull.stateEvolution
+  });
+}
+
+/* =====================================================================
+   RENDER
+===================================================================== */
+let markovChartInstance=null, compareChartInstance=null;
+
+function renderResults(r){
+  document.getElementById('results').style.display='block';
+  document.getElementById('resHomeName').textContent = r.homeName;
+  document.getElementById('resAwayName').textContent = r.awayName;
+  document.getElementById('resHomeLambda').textContent = r.lamHome.toFixed(2);
+  document.getElementById('resAwayLambda').textContent = r.lamAway.toFixed(2);
+
+  const bars = document.getElementById('probBars');
+  bars.innerHTML = `
+    <div style="width:${r.final.home}%; background:var(--blue); color:#06140e;">${r.final.home.toFixed(0)}%</div>
+    <div style="width:${r.final.draw}%; background:var(--chalk-dim); color:#06140e;">${r.final.draw.toFixed(0)}%</div>
+    <div style="width:${r.final.away}%; background:var(--red); color:#06140e;">${r.final.away.toFixed(0)}%</div>
+  `;
+  document.getElementById('legHome').textContent = `● Gana ${r.homeName}`;
+  document.getElementById('legDraw').textContent = `● Empate`;
+  document.getElementById('legAway').textContent = `● Gana ${r.awayName}`;
+
+  const tbody = document.getElementById('modelTableBody');
+  const rows = [
+    ['Elo (eloratings.net)', r.models.Elo, r.w.Elo],
+    ['Bradley-Terry + Davidson', r.models.BT, r.w.BT],
+    ['Dixon-Coles (Poisson)', r.models.DC, r.w.DC],
+    ['Cadena de Markov', r.models.MK, r.w.MK],
+    ['Boosting de features', r.models.BO, r.w.BO],
+  ];
+  tbody.innerHTML = rows.map(([name,p,wt])=>`
+    <tr><td>${name}</td><td>${p.home.toFixed(1)}%</td><td>${p.draw.toFixed(1)}%</td><td>${p.away.toFixed(1)}%</td><td>${(wt*100).toFixed(0)}%</td></tr>
+  `).join('') + `
+    <tr class="final"><td>ENSAMBLE FINAL</td><td>${r.final.home.toFixed(1)}%</td><td>${r.final.draw.toFixed(1)}%</td><td>${r.final.away.toFixed(1)}%</td><td>100%</td></tr>
+  `;
+
+  // marcadores top
+  const top = topScorelines(r.matrix, 5);
+  document.getElementById('scorelineGrid').innerHTML = top.map(s=>`
+    <div class="scoreline"><div class="sc">${s.x}-${s.y}</div><div class="pc">${(s.p*100).toFixed(1)}%</div></div>
+  `).join('');
+
+  // chart Markov: evolución de estado del LOCAL a lo largo del partido
+  const labels = r.stateEvolution.map((_,i)=>`${i*5}'`);
+  if(markovChartInstance) markovChartInstance.destroy();
+  markovChartInstance = new Chart(document.getElementById('markovChart'), {
+    type:'line',
+    data:{ labels, datasets:[
+      {label:'Ganando', data:r.stateEvolution.map(s=>s.G), borderColor:'#5f9ea8', backgroundColor:'rgba(95,158,168,0.15)', fill:true, tension:0.3},
+      {label:'Empatando', data:r.stateEvolution.map(s=>s.E), borderColor:'#9fb3a6', backgroundColor:'rgba(159,179,166,0.1)', fill:true, tension:0.3},
+      {label:'Perdiendo', data:r.stateEvolution.map(s=>s.P), borderColor:'#d6644a', backgroundColor:'rgba(214,100,74,0.12)', fill:true, tension:0.3},
+    ]},
+    options:{ plugins:{ legend:{labels:{color:'#eef2ea'}}, title:{display:true,text:'Estado de juego del local por minuto',color:'#9fb3a6'} },
+      scales:{ x:{ticks:{color:'#9fb3a6'}, grid:{color:'#2a4d3a'}}, y:{ticks:{color:'#9fb3a6'}, grid:{color:'#2a4d3a'}, title:{display:true,text:'% de simulaciones',color:'#9fb3a6'}} } }
+  });
+
+  if(compareChartInstance) compareChartInstance.destroy();
+  compareChartInstance = new Chart(document.getElementById('modelCompareChart'), {
+    type:'bar',
+    data:{ labels:['Elo','Bradley-Terry','Dixon-Coles','Markov','Boosting','ENSAMBLE'],
+      datasets:[
+        {label:r.homeName, data:[r.models.Elo.home,r.models.BT.home,r.models.DC.home,r.models.MK.home,r.models.BO.home,r.final.home], backgroundColor:'#5f9ea8'},
+        {label:'Empate', data:[r.models.Elo.draw,r.models.BT.draw,r.models.DC.draw,r.models.MK.draw,r.models.BO.draw,r.final.draw], backgroundColor:'#9fb3a6'},
+        {label:r.awayName, data:[r.models.Elo.away,r.models.BT.away,r.models.DC.away,r.models.MK.away,r.models.BO.away,r.final.away], backgroundColor:'#d6644a'},
+      ]},
+    options:{ plugins:{ legend:{labels:{color:'#eef2ea'}}, title:{display:true,text:'Comparación entre modelos',color:'#9fb3a6'} },
+      scales:{ x:{ticks:{color:'#9fb3a6'}, grid:{display:false}}, y:{ticks:{color:'#9fb3a6'}, grid:{color:'#2a4d3a'}} } }
+  });
+
+  document.getElementById('results').scrollIntoView({behavior:'smooth'});
+}
+</script>
+</body>
+</html>

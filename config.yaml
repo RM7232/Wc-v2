@@ -1,0 +1,51 @@
+# =========================================================
+# CONFIGURACIÓN DEL MODELO - MUNDIAL
+# Edita esta lista cada vez que quieras predecir partidos nuevos.
+# El script corre TODOS los partidos listados aquí cada día.
+# =========================================================
+
+matches:
+  - home: "Mexico"
+    away: "United States"
+    date: "2026-06-30"
+    venue: "neutral"          # "home_team_stadium" | "neutral"
+    altitude_m: 0             # altitud de la sede en metros
+    weather: "templado"       # templado | calor_extremo | lluvia | frio
+
+    # --- Ajustes manuales (no scrapeables gratis) ---
+    # Multiplican la fuerza de ataque/defensa base calculada por el modelo.
+    # Rango recomendado: 0.85 (perjudica) a 1.15 (favorece). 1.0 = neutral.
+    adjustments:
+      home:
+        bloque_presion: "medio"        # alto | medio | bajo
+        fatiga_liga_origen: 1.00       # <1 = jugadores muy desgastados
+        cohesion_microciclo: 0.97      # poco tiempo de trabajo conjunto
+        bajas_clave: 1.00              # baja un titular importante -> 0.90-0.95
+        factor_localia: 1.05
+        moral_racha: 1.00
+      away:
+        bloque_presion: "alto"
+        fatiga_liga_origen: 1.02
+        cohesion_microciclo: 1.00
+        bajas_clave: 1.00
+        factor_localia: 1.00
+        moral_racha: 1.00
+
+  # Agrega más partidos copiando el bloque de arriba.
+
+# Liga promedio de goles del torneo (ajusta con datos reales de Mundiales pasados)
+tournament_avg_goals: 2.6
+
+# Número de simulaciones Monte Carlo
+n_simulations: 20000
+
+# Ventana de partidos recientes a considerar para fuerza de ataque/defensa
+recent_matches_window: 15
+
+# Peso de los Goles Esperados (xG) vs goles reales al calcular fuerza
+xg_weight: 0.65
+goals_weight: 0.35
+
+# Peso del sistema Elo (eloratings.net) al combinarlo con el modelo Dixon-Coles.
+# 0 = ignora Elo, 1 = solo Elo. Recomendado 0.30-0.40.
+elo_weight: 0.35
